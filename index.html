@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PettyCash</title>
+<meta name="description" content="Kas kecil berbasis foto nota">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0F5C3F">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="PettyCash">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preload" href="fonts/plus-jakarta-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preconnect" href="https://script.google.com">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="garisMuat"></div>
+<div id="app"></div>
+<div id="toast" aria-live="polite"></div>
+<noscript>PettyCash memerlukan JavaScript.</noscript>
+<script src="js/config.js"></script>
+<script src="js/ikon.js"></script>
+<script src="js/inti.js"></script>
+<script src="js/foto.js"></script>
+<script src="js/ekspor.js"></script>
+<script src="js/ai-setup.js"></script>
+<script src="js/hal-staf.js"></script>
+<script src="js/hal-kas.js"></script>
+<script src="js/hal-admin.js"></script>
+<script>
+PC.mulai();
+if ('serviceWorker' in navigator && location.protocol === 'https:') addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => { }));
+</script>
+</body>
+</html>
