@@ -16,7 +16,7 @@
  color:var(--ais-ink);font:inherit;display:grid;gap:14px}
 .ais *{box-sizing:border-box;min-width:0}
 .ais-info{display:flex;gap:12px;padding:14px 16px;border-radius:18px;background:var(--ais-blue-soft);color:var(--ais-blue-ink);font-size:13px;line-height:1.5}
-.ais-info b{display:block;margin-bottom:2px}.ais-info p{margin:0}
+.ais-info>span{flex:none}.ais-info b{display:block;margin-bottom:2px}.ais-info p{margin:0}
 .ais-card{background:var(--ais-card);border:1px solid var(--ais-line);border-radius:var(--ais-r);box-shadow:var(--ais-sh);padding:16px;display:grid;grid-template-columns:auto minmax(0,1fr) minmax(220px,280px);gap:14px;align-items:start}
 .ais-card.mati{opacity:.72}
 .ais-urut{display:grid;gap:6px}
@@ -90,16 +90,30 @@
     if (!o.simpanKunci) o.simpanKunci = (id, nilai) => o.api('ai.kunci', { id, nilai });
     const hasil = (r, okPesan) => { o.toast(r && r.success ? (r.message || okPesan || 'Tersimpan.') : ((r && r.message) || 'Gagal.'), r && r.success ? 'ok' : 'bad'); return !!(r && r.success); };
     const sibuk = async (btn, fn) => { const h = btn.innerHTML; btn.disabled = true; btn.innerHTML = '…'; try { return await fn(); } finally { btn.disabled = false; btn.innerHTML = h; } };
-    let list = [], kat = { preset: {}, urutan: [], kebutuhan: 'gambar' }; const MODEL = {}, CARI = {};
+    /* o.awal {list, katalog}: digambar seketika tanpa menunggu server. o.model: daftar model yang pernah dimuat di perangkat ini. */
+    let list = [], kat = { preset: {}, urutan: [], kebutuhan: 'gambar' }, tertunda = 0, antre = Promise.resolve(), tUrut; const MODEL = {}, CARI = {};
+    Object.keys(o.model || {}).forEach(k => { MODEL[k] = Object.assign({}, o.model[k]); });
     el.classList.add('ais');
+    /* Penulisan berurutan supaya klik beruntun tidak saling menunggu di server; layar sudah berubah lebih dulu. */
+    const tulis = (aksi, data) => { tertunda++; const p = antre.then(() => o.api(aksi, data)); antre = p.catch(() => { }); return p.finally(() => { tertunda--; }); };
+    const berubah = () => o.saatBerubah(list, kat);
+    const simpanModel = () => { if (!o.simpanModel) return; const s = {}; Object.keys(MODEL).forEach(k => { if (MODEL[k].langsung) s[k] = { langsung: MODEL[k].langsung, diambil: MODEL[k].diambil }; }); o.simpanModel(s); };
 
+    const salinan = x => JSON.parse(JSON.stringify(x));
+    function pakai(d) { list = salinan(d.list); if (d.katalog) kat = d.katalog; }
     async function muat() {
-      el.innerHTML = '<div class="ais-ket">Memuat penyedia AI…</div>';
-      const [a, b] = await Promise.all([o.api('ai.list', {}, { fresh: true }), o.api('ai.katalog', {})]);
-      if (!a.success) { el.innerHTML = `<div class="ais-err">${esc(a.message)}</div>`; return; }
-      list = a.data; if (b.success) kat = b.data;
-      gambar();
-      list.forEach(p => { if (!MODEL[p.id] && (p.punyaKunci || p.preset === 'openrouter')) muatModel(p, false); });
+      if (!list.length) el.innerHTML = '<div class="ais-ket">Memuat penyedia AI…</div>';
+      const [a, b] = await Promise.all([o.api('ai.list', {}, { fresh: true }), kat.urutan.length ? null : o.api('ai.katalog', {})]);
+      if (!a.success) { if (list.length) o.toast(a.message, 'bad'); else el.innerHTML = `<div class="ais-err">${esc(a.message)}</div>`; return; }
+      list = a.data; if (b && b.success) kat = b.data;
+      gambar(); berubah();
+    }
+    /* Data lebih baru datang dari latar: gambar ulang hanya bila memang beda dan tidak ada yang sedang diisi. */
+    function segarkan(d) {
+      if (!d || !d.list || tertunda) return; const f = document.activeElement;
+      if ((f && el.contains(f) && /INPUT|SELECT/.test(f.tagName) && f.type !== 'checkbox') || [...el.querySelectorAll('[data-kunci]')].some(x => x.value) || el.querySelector('[data-lain]:not([hidden])')) return;
+      if (JSON.stringify(list) === JSON.stringify(d.list)) return;
+      pakai(d); gambar();
     }
     const p_ = id => list.find(x => x.id === id);
     const rek = p => ((kat.preset[p.preset] || {}).model || []);
@@ -120,15 +134,16 @@
         if (t.length) h += `<optgroup label="Belum pasti bisa membaca gambar · ${t.length}">${t.map(x => opt(x, p.model)).join('')}</optgroup>`;
         if (n.length) h += `<optgroup label="Teks saja — tidak cocok untuk aplikasi ini · ${n.length}">${n.map(x => opt(x, p.model, true)).join('')}</optgroup>`;
       } else if (semua.length) h += `<optgroup label="Semua model dari ${esc(p.penyedia)} · ${semua.length}">${semua.map(x => opt(x, p.model)).join('')}</optgroup>`;
-      return h + '<optgroup label="Lainnya"><option value="__lain__">✎ Ketik ID model lain…</option></optgroup>';
+      return h + `<optgroup label="Lainnya">${!m.langsung && bisaMuat(p) ? `<option value="__semua__">Tampilkan semua model ${esc(p.penyedia)}…</option>` : ''}<option value="__lain__">✎ Ketik ID model lain…</option></optgroup>`;
     }
+    const bisaMuat = p => p.punyaKunci || p.preset === 'openrouter';
     function ketModel(p) {
       const m = MODEL[p.id] || {};
       if (m.status) return `<span class="${m.status.k}">${esc(m.status.t)}</span>`;
       if (m.memuat) return 'Memuat daftar model dari ' + esc(p.penyedia) + '…';
       if (m.galat) return `<span class="bad">${esc(m.galat)}</span> · menampilkan rekomendasi.`;
       if (m.langsung) return `${m.langsung.length} model dari ${esc(p.penyedia)} · diperbarui ${esc(jam(m.diambil))}. Tekan ${o.ikon('muat')} untuk memuat ulang.`;
-      return p.punyaKunci || p.preset === 'openrouter' ? 'Rekomendasi ditampilkan. Tekan ' + o.ikon('muat') + ' untuk memuat semua model penyedia.' : 'Simpan kunci API untuk memuat semua model penyedia. Rekomendasi tetap bisa dipilih.';
+      return bisaMuat(p) ? 'Rekomendasi ditampilkan. Tekan ' + o.ikon('muat') + ' untuk memuat semua model penyedia.' : 'Simpan kunci API untuk memuat semua model penyedia. Rekomendasi tetap bisa dipilih.';
     }
     function kartu(p, i) {
       const m = MODEL[p.id] || {};
@@ -145,7 +160,7 @@
           ${p.errTerakhir ? `<div class="ais-err">${esc(p.errTerakhir)}</div>` : ''}${p.batas ? `<div class="ais-ket" style="margin-top:4px">${esc(p.batas)}</div>` : ''}
         </div>
         <div class="ais-sisi">
-          <div class="ais-baris" style="flex-wrap:nowrap"><input class="ais-input" type="password" data-kunci="${esc(p.id)}" placeholder="${p.punyaKunci ? esc(p.kunci) + ' (isi untuk ganti)' : 'Tempel kunci API'}" autocomplete="off" style="height:40px"><button class="ais-btn kecil gelap" data-simpankunci="${esc(p.id)}">Simpan</button></div>
+          <div class="ais-baris" style="flex-wrap:nowrap"><input class="ais-input" type="password" data-kunci="${esc(p.id)}" placeholder="${p.punyaKunci ? esc(p.kunci || 'Kunci tersimpan') + ' (isi untuk ganti)' : 'Tempel kunci API'}" autocomplete="off" style="height:40px"><button class="ais-btn kecil gelap" data-simpankunci="${esc(p.id)}">Simpan</button></div>
           ${p.kunciUrl ? `<a class="ais-tautan" href="${esc(p.kunciUrl)}" target="_blank" rel="noopener">Dapatkan kunci API ${esc(p.penyedia)} ${o.ikon('tautan')}</a>` : ''}
           <div class="ais-baris"><span class="ais-ket ais-grow">Aktif</span><label class="ais-switch"><input type="checkbox" data-aktif="${esc(p.id)}" ${p.aktif ? 'checked' : ''}><span></span></label><button class="ais-btn kecil" data-uji="${esc(p.id)}">${o.ikon('uji')} Uji</button><button class="ais-btn ikon kecil" data-ubah="${esc(p.id)}" aria-label="Ubah penyedia">${o.ikon('ubah')}</button></div>
         </div></div>`;
@@ -163,46 +178,46 @@
     }
     function setKet(id, t, k) { (MODEL[id] = MODEL[id] || {}).status = t ? { t, k: k || '' } : null; const e = el.querySelector(`[data-ket="${CSS.escape(id)}"]`); if (e) e.innerHTML = ketModel(p_(id)); }
 
-    async function muatModel(p, segar) {
+    async function muatModel(p, segar, diam) {
       MODEL[p.id] = Object.assign(MODEL[p.id] || {}, { memuat: true, status: null }); gambarKartu(p.id);
       const r = await o.api('ai.model', { id: p.id, muat: true, segar: !!segar });
       const m = MODEL[p.id]; m.memuat = false;
       if (r.success) { m.langsung = r.data.langsung || m.langsung || null; m.diambil = r.data.diambil || m.diambil; m.galat = r.data.galat || ''; }
       else m.galat = r.message;
-      gambarKartu(p.id);
-      if (segar && r.success && !m.galat) o.toast((m.langsung || []).length + ' model dimuat dari ' + p.penyedia + '.', 'ok');
+      gambarKartu(p.id); if (r.success && m.langsung) simpanModel();
+      if (segar && !diam && r.success && !m.galat) o.toast((m.langsung || []).length + ' model dimuat dari ' + p.penyedia + '.', 'ok');
     }
     async function gantiModel(p, model) {
-      const lama = p.model; setKet(p.id, 'Menyimpan ' + model + '…');
-      const r = await o.api('ai.simpan', { id: p.id, hanyaModel: true, model });
-      if (!r.success) { setKet(p.id, ''); o.toast(r.message || 'Gagal menyimpan model.', 'bad'); gambarKartu(p.id); return; }
-      p.model = model; gambarKartu(p.id); o.saatBerubah();
+      const lama = p.model; p.model = model; (MODEL[p.id] = MODEL[p.id] || {}).status = { t: p.punyaKunci ? 'Menyimpan lalu menguji ' + model + '…' : 'Menyimpan ' + model + '…', k: '' }; gambarKartu(p.id);
+      const r = await tulis('ai.simpan', { id: p.id, hanyaModel: true, model, uji: p.punyaKunci });                       // simpan + uji dalam satu perjalanan
+      const kini = p.model === model;                                                                                   // sudah diganti lagi sebelum jawaban datang?
+      if (!r.success) { if (kini) { p.model = lama; setKet(p.id, ''); gambarKartu(p.id); } o.toast(r.message || 'Gagal menyimpan model.', 'bad'); return; }
+      berubah(); if (!kini) return;
       if (!p.punyaKunci) { setKet(p.id, 'Model disimpan: ' + model + '. Isi kunci API lalu tekan Uji.', 'ok'); return; }
-      setKet(p.id, 'Model disimpan. Menguji ' + model + '…');
-      const u = await o.api('ai.uji', { id: p.id });
-      setKet(p.id, u.success ? '✓ ' + u.message : '✗ ' + u.message + (lama !== model ? ' Model sebelumnya: ' + lama + '.' : ''), u.success ? 'ok' : 'bad');
+      let u = r.data && r.data.uji; if (!u) { const q = await o.api('ai.uji', { id: p.id }); u = { ok: q.success, pesan: q.message }; }
+      if (p.model === model) setKet(p.id, u.ok ? '✓ ' + u.pesan : '✗ ' + u.pesan + (lama !== model ? ' Model sebelumnya: ' + lama + '.' : ''), u.ok ? 'ok' : 'bad');
     }
     const cariInfo = (p, id) => rek(p).concat((MODEL[p.id] || {}).langsung || []).find(x => x.id === id);
 
     el.onclick = async e => {
       const n = e.target.closest('[data-naik]'), t = e.target.closest('[data-turun]');
       if (n || t) {
-        const i = +(n || t).dataset[n ? 'naik' : 'turun'], j = n ? i - 1 : i + 1; [list[i], list[j]] = [list[j], list[i]]; gambar();
-        hasil(await o.api('ai.simpan', { urutanIds: list.map(x => x.id) })); o.saatBerubah(); return;
+        const i = +(n || t).dataset[n ? 'naik' : 'turun'], j = n ? i - 1 : i + 1; if (!list[j]) return; [list[i], list[j]] = [list[j], list[i]]; gambar(); berubah();
+        clearTimeout(tUrut); tertunda++; const saya = tUrut = setTimeout(async () => { const r = await tulis('ai.simpan', { urutanIds: list.map(x => x.id) }); if (tUrut === saya && !hasil(r)) muat(); }, 450); setTimeout(() => { tertunda--; }, 460); return;                    // klik beruntun dikirim sekali, urutan terakhir saja
       }
       const sk = e.target.closest('[data-simpankunci]');
       if (sk) {
         const id = sk.dataset.simpankunci, inp = el.querySelector(`[data-kunci="${CSS.escape(id)}"]`), v = inp.value.trim();
         if (!v) { o.toast('Tempel kunci API dulu.', 'warn'); inp.focus(); return; }
         const r = await sibuk(sk, () => o.simpanKunci(id, v)); inp.value = '';
-        if (hasil(r, 'Kunci API tersimpan.')) { const p = p_(id); p.punyaKunci = true; p.kunci = (r.data && (r.data.samar || r.data.tersamar)) || '••••'; gambarKartu(id); muatModel(p, true); o.saatBerubah(); }
+        if (hasil(r, 'Kunci API tersimpan.')) { const p = p_(id); p.punyaKunci = true; p.kunci = (r.data && (r.data.samar || r.data.tersamar)) || '••••'; gambarKartu(id); muatModel(p, true, true); berubah(); }
         return;
       }
-      const mu = e.target.closest('[data-muat]'); if (mu) { const p = p_(mu.dataset.muat); if (!p.punyaKunci && p.preset !== 'openrouter') { o.toast('Simpan kunci API ' + p.penyedia + ' dulu.', 'warn'); return; } muatModel(p, true); return; }
+      const mu = e.target.closest('[data-muat]'); if (mu) { const p = p_(mu.dataset.muat); if (!bisaMuat(p)) { o.toast('Simpan kunci API ' + p.penyedia + ' dulu.', 'warn'); return; } muatModel(p, true); return; }
       const pk = e.target.closest('[data-pakai]');
       if (pk) { const id = pk.dataset.pakai, v = el.querySelector(`[data-lain="${CSS.escape(id)}"] input`).value.trim(); if (!v) return; gantiModel(p_(id), v); return; }
       const u = e.target.closest('[data-uji]');
-      if (u) { const id = u.dataset.uji, r = await sibuk(u, () => o.api('ai.uji', { id })); setKet(id, (r.success ? '✓ ' : '✗ ') + r.message, r.success ? 'ok' : 'bad'); hasil(r); return; }
+      if (u) { const id = u.dataset.uji; setKet(id, 'Menguji ' + p_(id).model + '…'); const r = await sibuk(u, () => o.api('ai.uji', { id })); setKet(id, (r.success ? '✓ ' : '✗ ') + r.message, r.success ? 'ok' : 'bad'); hasil(r); return; }
       const ub = e.target.closest('[data-ubah]'); if (ub) { formulir(p_(ub.dataset.ubah)); return; }
       if (e.target.closest('[data-tambah]')) formulir(null);
     };
@@ -211,6 +226,7 @@
       if (s) {
         const p = p_(s.dataset.model), v = s.value;
         if (v === '__lain__') { s.value = p.model; const row = el.querySelector(`[data-lain="${CSS.escape(p.id)}"]`); row.hidden = false; row.querySelector('input').focus(); return; }
+        if (v === '__semua__') { s.value = p.model; muatModel(p, true); return; }
         if (v === p.model) return;
         const info = cariInfo(p, v);
         if (kat.kebutuhan === 'gambar' && info && info.gambar == null && !(await o.konfirmasi(`Belum pasti <b>${esc(v)}</b> bisa membaca gambar. Aplikasi ini mengirim foto ke AI. Tetap pakai lalu uji?`, { ok: 'Pakai & uji' }))) { s.value = p.model; return; }
@@ -218,9 +234,9 @@
       }
       const a = e.target.closest('[data-aktif]');
       if (a) {
-        const p = p_(a.dataset.aktif);
-        const r = await o.api('ai.simpan', { id: p.id, penyedia: p.penyedia, model: p.model, endpoint: p.endpoint, jenis: p.jenis, batas: p.batas, aktif: a.checked });
-        if (hasil(r)) { p.aktif = a.checked; gambarKartu(p.id); o.saatBerubah(); } else a.checked = !a.checked;
+        const p = p_(a.dataset.aktif), mau = a.checked; p.aktif = mau; gambarKartu(p.id);
+        const r = await tulis('ai.simpan', { id: p.id, penyedia: p.penyedia, model: p.model, endpoint: p.endpoint, jenis: p.jenis, batas: p.batas, aktif: mau });
+        if (hasil(r)) berubah(); else if (p.aktif === mau) { p.aktif = !mau; gambarKartu(p.id); }
       }
     };
     el.oninput = e => {
@@ -259,14 +275,14 @@
       pan.el.querySelector('[data-simpan]').onclick = async ev => {
         const d = { id: p.id || '', preset: f.preset.value, penyedia: f.penyedia.value.trim(), jenis: f.jenis.value, endpoint: f.endpoint.value.trim(), model: f.model.value.trim(), batas: f.batas.value.trim(), aktif: p.aktif !== false };
         const r = await sibuk(ev.currentTarget, () => o.api('ai.simpan', d));
-        if (hasil(r)) { pan.tutup(); if (p.id) delete MODEL[p.id]; o.saatBerubah(); muat(); }
+        if (hasil(r)) { pan.tutup(); if (p.id) { Object.assign(p, { penyedia: d.penyedia, model: d.model, endpoint: d.endpoint, jenis: d.jenis, batas: d.batas }); delete MODEL[p.id]; gambarKartu(p.id); simpanModel(); } muat(); }
       };
       const h = pan.el.querySelector('[data-hapus]');
-      if (h) h.onclick = async () => { if (await o.konfirmasi('Hapus penyedia <b>' + esc(p.penyedia) + '</b> beserta kunci API-nya?', { bahaya: true, ok: 'Hapus' }) && hasil(await o.api('ai.hapus', { id: p.id }))) { pan.tutup(); delete MODEL[p.id]; o.saatBerubah(); muat(); } };
+      if (h) h.onclick = async () => { if (await o.konfirmasi('Hapus penyedia <b>' + esc(p.penyedia) + '</b> beserta kunci API-nya?', { bahaya: true, ok: 'Hapus' }) && hasil(await o.api('ai.hapus', { id: p.id }))) { pan.tutup(); delete MODEL[p.id]; simpanModel(); list = list.filter(x => x.id !== p.id); gambar(); berubah(); } };
     }
-    muat();
-    return { muatUlang: muat };
+    if (o.awal && o.awal.list && o.awal.katalog) { pakai(o.awal); gambar(); } else muat();
+    return { muatUlang: muat, segarkan };
   }
 
-  global.AiSetup = { pasang, versi: '1.0.0' };
+  global.AiSetup = { pasang, versi: '1.1.0' };
 })(window);

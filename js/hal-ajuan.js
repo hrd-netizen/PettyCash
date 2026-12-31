@@ -4,7 +4,7 @@
   const I = { buang: {}, tab: '' }, ISI = {}; let F = null, urutAi = 0, siap = null;
   const belum = (k) => ['Dibayar', 'Direkonsiliasi'].includes(k.status) && !k._kirim && !k.id_pengisian, calon = (kas) => D.klaim((k) => k.id_kas === kas && belum(k)), jumlah = (a) => a.reduce((s, k) => s + k.total, 0), urutTgl = (a) => [...a].sort((x, y) => (x.tanggal_nota < y.tanggal_nota ? -1 : x.tanggal_nota > y.tanggal_nota ? 1 : x.id_klaim < y.id_klaim ? -1 : 1));
   const laporan = (id) => (D.s.pengisian || []).find((x) => x.id === id), terbuka = (x) => ['Diajukan', 'Ditransfer'].includes(x.status), CEK = 'style="width:22px;height:22px;accent-color:var(--hijau);flex:none;margin:0"';
-  const lencanaL = (x) => terbuka(x) ? `<span class="st s-cek">${ik('clock')}Menunggu penggantian</span>` : x.status === 'Dikonfirmasi' ? `<span class="st s-bayar">${ik('circle-check')}Sudah diganti</span>` : `<span class="st s-tolak">${ik('circle-x')}Dibatalkan</span>`;
+  const lencanaL = (x) => x._kirim ? `<span class="st s-draft"><span class="putar" style="width:12px;height:12px;border-width:2px"></span>Menyimpan</span>` : terbuka(x) ? `<span class="st s-cek">${ik('clock')}Menunggu penggantian</span>` : x.status === 'Dikonfirmasi' ? `<span class="st s-bayar">${ik('circle-check')}Sudah diganti</span>` : `<span class="st s-tolak">${ik('circle-x')}Dibatalkan</span>`;
   const kartuL = (x) => `<a class="kartu tumpuk rapat" style="display:grid" href="#/ajuan/${x.id}"><span class="b atas antar"><b class="putus lebar" style="font-weight:600">${esc(x.judul || 'Pengisian kas')}</b><b class="ang">${rp(x.nominal)}</b></span><span class="b antar bungkus"><span class="ket">${x.id} · ${tgl(x.waktu)} · ${x.klaim.length} nota</span>${lencanaL(x)}</span></a>`;
 
   /* ringkasan di beranda */
@@ -64,10 +64,12 @@
   };
 
   /* ---------- satu laporan ---------- */
-  const ambil = (id) => ISI[id] ? Promise.resolve(ISI[id]) : API.baca('ajuan.detail', { id }, { diam: true }).then((d) => (ISI[id] = d)), segar = (d) => urutTgl(d.baris.map((k) => Object.assign({}, k, D.satu(k.id_klaim))));
+  /* Laporan terbaru disusun dari data yang sudah ada di memori; hanya laporan lama yang perlu bertanya ke server. */
+  const tungguI = {}, susunLokal = (id) => { const x = laporan(id); if (!x || x.masalah === undefined) return null; const b = x.klaim.map((i) => D.satu(i)); return b.every(Boolean) ? { id, masalah: x.masalah, nota: x.nota || {}, kepada: x.kepada, pengaju: x.pengaju, baris: b } : null; }, isiL = (id) => susunLokal(id) || ISI[id];
+  const ambil = (id) => { const d = isiL(id); if (d) return Promise.resolve(d); if (!tungguI[id]) tungguI[id] = API.baca('ajuan.detail', { id }, { diam: true }).then((r) => (ISI[id] = r)).finally(() => { delete tungguI[id]; }); return tungguI[id]; }, segar = (d) => urutTgl(d.baris.map((k) => Object.assign({}, k, D.satu(k.id_klaim))));
   const layar = (id) => {
     const x = laporan(id); if (!x) return `<div class="tumpuk sempit">${kepala('Laporan klaim', esc(id), { kembali: 1 })}${kosong('file-text', 'Laporan tidak ditemukan', 'Laporan mungkin sudah lama atau alamatnya salah.', '<a class="t u" href="#/isi">Lihat laporan klaim</a>')}</div>`;
-    const d = ISI[id], a = d ? segar(d) : [], buka = terbuka(x), lebar = innerWidth > 900, bg = (p, q) => q ? `<div><span>${p}</span><span>${q}</span></div>` : '';
+    const d = isiL(id), a = d ? segar(d) : [], buka = terbuka(x), lebar = innerWidth > 900, bg = (p, q) => q ? `<div><span>${p}</span><span>${q}</span></div>` : '';
     const atas = `<div class="hero"><div class="b antar bungkus"><span>${esc(x.id)}</span><span class="lencana">${buka ? 'Menunggu penggantian' : x.status === 'Dikonfirmasi' ? 'Sudah diganti' : 'Dibatalkan'}</span></div><div class="besar ang">${rp(x.nominal)}</div><span class="ket">${x.klaim.length} nota${x.selesai ? ' · diganti ' + tgl(x.selesai) : ''}</span></div>`;
     const aksi = x.status === 'Dibatalkan' ? '' : `<button class="t u penuh" data-a="jPdf" data-id="${id}" ${d ? '' : 'disabled'}>${ik('file-down')}Buat PDF + foto nota</button>${buka ? `<button class="t g penuh" data-a="jTerima" data-id="${id}">${ik('banknote')}Uang sudah diganti</button><div class="aksi"><button class="t p kecil" data-a="jUbah" data-id="${id}">Ubah laporan</button><button class="t p kecil mrh" data-a="jBatal" data-id="${id}">Batalkan</button></div>` : x.bukti ? `<button class="t g penuh" data-a="iLihat" data-id="${id}">Lihat bukti transfer</button>` : ''}`;
     const info = `<div class="kartu"><div class="dl">${bg('Tanggal pengajuan', tgl(x.waktu))}${bg('Ditujukan kepada', esc(x.kepada))}${bg('Diajukan oleh', esc(x.pengaju))}${bg('Kas', esc(D.nama(x.kas)))}</div></div>`;
@@ -79,14 +81,17 @@
     html(id) { if (id === 'baru' || id === 'ubah') { if (F && !!F.id === (id === 'ubah')) return formulir(); setTimeout(() => R.pergi('#/isi', true), 0); return ''; } return layar(id); },
     pasang(e, id) {
       if (id === 'baru' || id === 'ubah') { $$('[data-j]', e).forEach((i) => i.oninput = () => { F[i.dataset.j] = i.value; F.sentuh[i.dataset.j] = 1; i.classList.remove('salah'); }); $$('[data-m]', e).forEach((i) => i.oninput = () => { F.nota[i.dataset.m] = i.value; F.sentuh['n' + i.dataset.m] = 1; }); return; }
-      if (!ISI[id] && laporan(id)) ambil(id).then(() => { if (R.kini.n === 'ajuan' && R.kini.id === id) R.gambar(); }, (x) => { toast(x.message, 'gagal'); });
+      if (!isiL(id) && laporan(id)) ambil(id).then(() => { if (R.kini.n === 'ajuan' && R.kini.id === id) R.gambar(); }, (x) => { toast(x.message, 'gagal'); });
     }
   };
+  P.dulu.ajuan = (id) => laporan(id) && ambil(id);
+  /* Status berubah di layar seketika, dikirim di latar, dan kembali bila server menolak. */
+  const langsungL = (id, status, aksi, data, o) => { const lama = D.s.pengisian; D.s.pengisian = lama.map((x) => (x.id === id ? Object.assign({}, x, { status, _kirim: 1 }) : x)); D.tunda['laporan:' + id] = 1; API.tulis(aksi, data, Object.assign({ idTunda: 'laporan:' + id, diam: true }, o)).then((r) => { delete ISI[id]; toast(r.pesan, 'ok'); }, (g) => { if (!D.s) return; D.s.pengisian = D.s.pengisian.map((x) => (x.id === id && x._kirim ? lama.find((y) => y.id === id) : x)); R.segarkan(true); toast(`${id}: ${g.message}`, 'gagal'); }); };
   A.jTerima = (id) => {
     const x = laporan(id), k = D.idx[x.kas], l = lembar('Uang sudah diganti?', `<p>Tekan tombol ini hanya setelah uangnya Anda terima.</p><div class="dl"><div><span>Diterima</span><b class="ang">${rp(x.nominal)}</b></div><div><span>Saldo ${esc(k.nama)} menjadi</span><b class="ang">${rp(k.saldo + x.nominal)}</b></div></div><p class="ket">Bila perusahaan menolak sebagian nota, keluarkan nota itu dulu lewat Ubah laporan.</p><div class="f"><label for="jBukti">Foto bukti transfer (boleh dikosongkan)</label><input type="file" accept="image/*" id="jBukti" class="in"></div><div class="aksi"><button class="t g" data-tutup>Belum</button><button class="t u" id="jYa">Sudah diterima</button></div>`);
-    $('#jYa', l.el).onclick = (e) => sibuk(e.currentTarget, async () => { try { const b = $('#jBukti', l.el).files[0], r = await API.tulis('ajuan.terima', { id, foto: b ? await P.fotoBerkas(b) : '' }, { batas: 90000 }); delete ISI[id]; toast(r.pesan, 'ok'); l.tutup(); R.gambar(); } catch (g) { toast(g.message, 'gagal'); } });
+    $('#jYa', l.el).onclick = (e) => sibuk(e.currentTarget, async () => { try { const b = $('#jBukti', l.el).files[0], foto = b ? await P.fotoBerkas(b) : ''; langsungL(id, 'Dikonfirmasi', 'ajuan.terima', { id, foto }, { batas: 90000 }); l.tutup(); R.gambar(); } catch (g) { toast(g.message, 'gagal'); } });
   };
-  A.jBatal = async (id, b) => { if (await tanya('Batalkan laporan ini?', 'Notanya tetap tercatat dan dapat diajukan lagi.', { ya: 'Batalkan laporan', bahaya: 1 })) await sibuk(b, async () => { const r = await API.tulis('ajuan.batal', { id }); delete ISI[id]; I.tab = ''; toast(r.pesan, 'ok'); R.pergi('#/isi', true); }); };
+  A.jBatal = async (id, b) => { if (await tanya('Batalkan laporan ini?', 'Notanya tetap tercatat dan dapat diajukan lagi.', { ya: 'Batalkan laporan', bahaya: 1 })) { langsungL(id, 'Dibatalkan', 'ajuan.batal', { id }); I.tab = ''; R.pergi('#/isi', true); } };
 
   /* ---------- PDF ---------- */
   function susunPdf(x, d, a, foto) {
