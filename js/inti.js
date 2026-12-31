@@ -29,7 +29,7 @@
 
   /* ---------- API ---------- */
   class Galat extends Error { constructor(k, p, d) { super(p); this.kode = k; this.data = d; } }
-  const BACA = /^(data|klaim|laporan|log|crm\.(data|interaksi)|opname\.pdf|isi\.foto|ajuan\.detail|admin|periksa|notif\.antrean|ai\.(list|katalog))/;
+  const BACA = /^(data|klaim|laporan|log|crm\.(data|interaksi)|opname\.pdf|isi\.foto|ajuan\.detail|auth\.cara|admin|periksa|notif\.antrean|ai\.(list|katalog))/;
   const API = {
     token: simpan.baca('pc_token') || '', antre: Promise.resolve(),
     async panggil(aksi, data, o) {
@@ -101,7 +101,7 @@
   function kerangka(n) {
     let a = $('#app'); if (!$('#isi')) a.innerHTML = `<nav class="sisi" aria-label="Menu utama"></nav><main class="isiUtama"><div class="bungkusIsi" id="isi"></div></main><nav class="bawah" aria-label="Menu bawah"></nav>`;
     MENU.isi[0] = pribadi() ? 'Laporan Klaim' : 'Pengisian Kas'; const aktif = { klaim: 'riwayat', nota: 'foto', ajuan: 'isi' }[n] || n, sisi = ['beranda', 'verifikasi', 'setuju', 'bayar', 'riwayat', 'buku', 'isi', 'opname', 'laporan', 'master', 'pesan', 'notif', 'profil'].filter(boleh);
-    $('.sisi').innerHTML = `<div class="merek">${ik('receipt', 'l')}<span>PettyCash</span></div><a href="#/foto" class="${aktif === 'foto' ? 'on' : ''}" title="Foto Nota">${ik('camera')}<span>Foto Nota</span></a>` + sisi.map((x) => `<a href="#/${x}" class="${aktif === x ? 'on' : ''}" title="${MENU[x][0]}" ${aktif === x ? 'aria-current="page"' : ''}>${ik(x === 'beranda' && utama() === 'ADMIN' && !pribadi() ? 'layout-dashboard' : MENU[x][1])}<span>${pribadi() && x === 'riwayat' ? 'Nota' : x === 'beranda' && utama() === 'ADMIN' && !pribadi() ? 'Dashboard' : MENU[x][0]}</span>${titik(x)}</a>`).join('') + `<button class="dorong" data-a="keluar" title="Keluar">${ik('log-out')}<span>Keluar</span></button>`;
+    $('.sisi').innerHTML = `<div class="merek">${ik('receipt', 'l')}<span>PettyCash</span></div><a href="#/foto" class="${aktif === 'foto' ? 'on' : ''}" title="Foto Nota">${ik('camera')}<span>Foto Nota</span></a>` + sisi.map((x) => `<a href="#/${x}" class="${aktif === x ? 'on' : ''}" title="${MENU[x][0]}" ${aktif === x ? 'aria-current="page"' : ''}>${ik(x === 'beranda' && utama() === 'ADMIN' && !pribadi() ? 'layout-dashboard' : MENU[x][1])}<span>${pribadi() && x === 'riwayat' ? 'Nota' : x === 'beranda' && utama() === 'ADMIN' && !pribadi() ? 'Dashboard' : MENU[x][0]}</span>${titik(x)}</a>`).join('') + `<button class="dorong" data-a="keluar" title="${pribadi() ? 'Putuskan perangkat ini' : 'Keluar'}">${ik('log-out')}<span>${pribadi() ? 'Putuskan perangkat' : 'Keluar'}</span></button>`;
     $('.bawah').hidden = n === 'nota' || /^#\/ajuan\/(baru|ubah)$/.test(location.hash); $('.bawah').innerHTML = BAWAH[pribadi() ? 'PRIBADI' : utama()].map((x) => x === 'foto' ? `<a class="kam" href="#/foto" aria-label="Foto nota">${ik('camera', 'l')}</a>` : `<a href="#/${x}" class="${aktif === x ? 'on' : ''}">${ik(x === 'riwayat' ? 'history' : MENU[x][1])}${x === 'riwayat' ? 'Riwayat' : x === 'setuju' ? 'Persetujuan' : MENU[x][0]}${titik(x)}</a>`).join('');
   }
   document.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; const f = A[b.dataset.a]; if (!f) return; if (b.tagName === 'A') e.preventDefault(); const r = f(b.dataset.id, b, e); if (r && r.catch) r.catch((x) => toast(x.message, 'gagal')); });
@@ -118,18 +118,18 @@
   const opsi = (a, v, kos) => (kos !== undefined ? `<option value="">${kos}</option>` : '') + a.map((x) => `<option value="${esc(x.id)}" ${x.id === v ? 'selected' : ''}>${esc(x.nama)}</option>`).join('');
   function unduh(nama, isi) { const a = document.createElement('a'); if (typeof isi === 'string') { const [h, b] = isi.split(','); isi = new Blob([Uint8Array.from(atob(b), (c) => c.charCodeAt(0))], { type: h.match(/:(.*?);/)[1] }); } a.href = URL.createObjectURL(isi); a.download = nama.replace(/[^\p{L}\p{N} ._-]/gu, ''); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
   function lihatFoto(src) { let z = 1, r = 0, x = 0, y = 0, g = null; const e = document.createElement('div'); e.className = 'lihat'; e.innerHTML = `<img src="${src}" alt="Foto nota"><div class="alat"><button class="bulat" data-z="1.4" aria-label="Perbesar">${ik('zoom-in')}</button><button class="bulat" data-z=".7" aria-label="Perkecil">${ik('zoom-out')}</button><button class="bulat" data-r aria-label="Putar">${ik('rotate-cw')}</button><button class="bulat" data-x aria-label="Tutup">${ik('x')}</button></div>`; const i = $('img', e), t = () => i.style.transform = `translate(${x}px,${y}px) scale(${z}) rotate(${r}deg)`, kunci = (v) => { if (v.key === 'Escape') { e.remove(); document.removeEventListener('keydown', kunci); } }; e.onclick = (v) => { const b = v.target.closest('button'); if (!b) return; if ('x' in b.dataset) { e.remove(); return; } if ('r' in b.dataset) r += 90; else z = Math.min(6, Math.max(.5, z * b.dataset.z)); t(); }; e.onpointerdown = (v) => { if (!v.target.closest('button')) g = [v.clientX - x, v.clientY - y]; }; e.onpointermove = (v) => { if (g) { x = v.clientX - g[0]; y = v.clientY - g[1]; t(); } }; e.onpointerup = () => g = null; i.draggable = false; document.addEventListener('keydown', kunci); document.body.append(e); }
-  Object.assign(A, { kembali: () => { if (history.length > 1) history.back(); else R.pergi('#/beranda'); }, keluar: async () => { if (await tanya('Keluar dari PettyCash?', '', { ya: 'Keluar' })) D.keluar(); }, perbesar: (id, b) => { if (b.src) lihatFoto(b.src); } });
+  Object.assign(A, { kembali: () => { if (history.length > 1) history.back(); else R.pergi('#/beranda'); }, keluar: async () => { if (await (pribadi() ? tanya('Putuskan perangkat ini?', 'Untuk memakainya lagi, perangkat ini perlu dihubungkan dengan kode dari email.', { ya: 'Putuskan' }) : tanya('Keluar dari PettyCash?', '', { ya: 'Keluar' }))) D.keluar(); }, perbesar: (id, b) => { if (b.src) lihatFoto(b.src); } });
 
   w.PC = { $, $$, esc, ik, rp, singkat, tgl, jam, bln, blnS, geser, angka, ribu, inisial, acak, tidur, simpan, toast, lembar, tanya, sibuk, API, D, H, A, R, MENU, boleh, utama, bisaSetuju, bisaBayar, pribadi, perluCek, lencana, ikAkun, kartuKlaim, kosong, kepala, opsi, unduh, lihatFoto, muatFoto, Galat };
 
   /* ---------- mulai ---------- */
   w.PC.mulai = async function () {
-    if (!API.token) return H.masuk.tampil();
+    if (await w.PC.lewatTautan()) return; if (!API.token) return H.masuk.tampil();
     const lama = simpan.baca('pc_data', sessionStorage); if (lama) { D.pasang(lama, true); R.gambar(); D.segarkan(); return; }
     $('#app').innerHTML = `<div class="bungkusIsi tumpuk"><div class="b"><span class="merek">${ik('receipt', 'l')}PettyCash</span></div><div class="rangka" style="height:140px"></div><div class="rangka" style="height:56px"></div><div class="rangka" style="height:80px"></div><div class="rangka" style="height:80px"></div></div>`;
     try { D.pasang(await API.baca('data.utama', {}), true); R.gambar(); } catch (e) { if (e.kode !== 'SESI') { $('#app').innerHTML = `<div class="masuk"><div class="tumpuk">${kosong('wifi-off', 'Belum dapat memuat data', esc(e.message), '<button class="t u" id="lagi">Coba lagi</button>')}</div></div>`; $('#lagi').onclick = () => w.PC.mulai(); } }
   };
-  w.addEventListener('hashchange', () => R.gambar());
+  w.addEventListener('hashchange', () => D.s ? R.gambar() : w.PC.lewatTautan());
   /* pembaruan hemat: hanya saat tab terlihat; server menjawab "sama" bila tidak ada perubahan */
   let sentuh = Date.now(); ['pointerdown', 'keydown'].forEach((e) => document.addEventListener(e, () => sentuh = Date.now(), { passive: true }));
   setInterval(() => { if (document.hidden || !D.s) return; const diam = Date.now() - sentuh > 120000; if (Date.now() - D.kapan > (diam ? 180000 : 60000)) { D.kapan = Date.now(); D.segarkan(); } }, 15000);
